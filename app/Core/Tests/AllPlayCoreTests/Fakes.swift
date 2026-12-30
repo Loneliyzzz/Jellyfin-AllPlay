@@ -24,3 +24,20 @@ extension HTTPRequest {
 }
 
 func ok(_ text: String) -> HTTPResponse { HTTPResponse(status: 200, body: Data(text.utf8)) }
+
+/// Stands in for the one connection LeBo TVs need kept open.
+actor FakeHeldConnection: HeldConnection {
+    private(set) var requests: [HTTPRequest] = []
+    private(set) var isOpen = false
+    private let status: Int
+
+    init(status: Int = 200) { self.status = status }
+
+    func send(_ r: HTTPRequest) async throws -> HTTPResponse {
+        requests.append(r)
+        isOpen = true
+        return HTTPResponse(status: status, body: Data())
+    }
+
+    func close() async { isOpen = false }
+}
