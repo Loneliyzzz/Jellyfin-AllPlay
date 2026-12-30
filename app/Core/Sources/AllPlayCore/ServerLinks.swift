@@ -20,6 +20,17 @@ public struct ServerItem: Equatable, Sendable {
     }
 }
 
+/// Why this device can't open a link, or nil if it can. Tells a wrong link or a server that is down from a TV that can't
+/// reach it.
+public func linkProblem(_ url: URL, transport: HTTPTransport) async -> String? {
+    do {
+        let status = try await transport.send(HTTPRequest(method: "HEAD", url: url, timeout: 10)).status
+        return (200..<400).contains(status) ? nil : "this iPhone got HTTP \(status)"
+    } catch {
+        return "this iPhone couldn't reach it either"
+    }
+}
+
 /// The ways to ask the server for the video: as it is, or converted.
 public enum ServerFormat: String, CaseIterable, Sendable { case original, mp4, ts }
 

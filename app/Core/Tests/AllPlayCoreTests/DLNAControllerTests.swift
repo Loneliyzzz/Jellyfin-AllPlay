@@ -94,4 +94,14 @@ private func controller(transport state: String, position: String) -> DLNAContro
             #expect(detail.contains("714"))
         }
     }
+
+    @Test func slowTVIsGivenTimeAndStillToldToPlay() async throws {
+        let t = FakeTransport { r in
+            if r.headers["SOAPACTION"]!.contains("SetAVTransportURI") { throw URLError(.timedOut) }
+            return ok("")
+        }
+        try await DLNAController(description: tv, transport: t).play(media)
+        #expect(t.requests.count == 2)
+        #expect(t.requests.allSatisfy { $0.timeout == 20 })
+    }
 }

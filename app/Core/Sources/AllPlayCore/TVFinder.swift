@@ -44,22 +44,23 @@ public struct TVFinder: Sendable {
         self.ssdp = ssdp
     }
 
-    public func probe(_ a: TVAddress, txt: [String: String]) async -> FindResult {
+    /// - Parameter ports: Ports the TV announced itself on.
+    public func probe(_ a: TVAddress, txt: [String: String], ports: [Int] = []) async -> FindResult {
         async let dlna = findDLNA(a)
-        async let lebo = findLebo(a, txt)
+        async let lebo = findLebo(a, txt, ports)
         let results = await [dlna, lebo]
-        return FindResult(endpoints: results.compactMap(\.0), log: results.flatMap(\.1))
+        return FindResult(endpoints: results.flatMap(\.0), log: results.flatMap(\.1))
     }
 
     /// The ports a LeBo receiver may use, likeliest first.
-    static func leboPorts(typed: Int?, txt: [String: String]) -> [Int] {
-        let announced = ["airplay", "lelinkport", "remote"].compactMap { txt[$0].flatMap(Int.init) }
-        return ([typed].compactMap { $0 } + announced + [52266, 7000]).reduce(into: []) { ports, port in
+    static func leboPorts(typed: Int?, txt: [String: String], announced: [Int]) -> [Int] {
+        let listed = ["airplay", "lelinkport", "remote"].compactMap { txt[$0].flatMap(Int.init) }
+        return ([typed].compactMap { $0 } + announced + listed + [52266, 7000]).reduce(into: []) { ports, port in
             if !ports.contains(port) { ports.append(port) }
         }
     }
 
-    private func findDLNA(_ a: TVAddress) async -> (TVEndpoint?, [String]) {
+    private func findDLNA(_ a: TVAddress) async -> ([TVEndpoint], [String]) {
         let announced = await ssdp(a.host)
         var log = ["DLNA search: \(announced.isEmpty ? "no answer" : announced.map(\.absoluteString).joined(separator: ", "))"]
         // Without an answer these are only common places to look.
@@ -70,24 +71,28 @@ public struct TVFinder: Sendable {
         for (url, response) in tried {
             guard let response else { log.append("DLNA \(url.absoluteString): no answer"); continue }
             if response.status == 200, let description = try? DLNADescription.parse(response.body, from: url) {
-                log.append("DLNA \(url.absoluteString): found \(description.name)")
-                return (.dlna(description), log)
+                log.append("DLNA \(url.absoluteString): found a TV")
+                return ([.dlna(description)], log)
             }
             log.append("DLNA \(url.absoluteString): HTTP \(response.status), not a renderer")
         }
-        return (nil, log)
+        return ([], log)
     }
 
-    private func findLebo(_ a: TVAddress, _ txt: [String: String]) async -> (TVEndpoint?, [String]) {
-        let ports = Self.leboPorts(typed: a.port, txt: txt)
+    /// Every port that answers, likeliest first. Any web server answers something, so what it says decides the order.
+    private func findLebo(_ a: TVAddress, _ txt: [String: String], _ announced: [Int]) async -> ([TVEndpoint], [String]) {
+        let ports = Self.leboPorts(typed: a.port, txt: txt, announced: announced)
         let tried = await get(ports.compactMap { URL(string: "http://\(a.host):\($0)/server-info") })
         let log = tried.map { url, response in
             "LeBo port \(url.port ?? 0): \(response.map { "HTTP \($0.status)" } ?? "no answer")"
         }
-        let answered = tried.filter { $0.1 != nil }
-        // Any web server answers something, so one that knows the request comes first.
-        let best = answered.first { $0.1?.status == 200 } ?? answered.first
-        return (best?.0.port.map { .lebo(host: a.host, port: $0) }, log)
+        func rank(_ r: HTTPResponse) -> Int {
+            if r.status == 200, (try? PropertyListSerialization.propertyList(from: r.body, format: nil)) is [String: Any] { return 0 }
+            return r.status == 200 ? 1 : 2
+        }
+        let answered = tried.compactMap { url, response in response.map { (port: url.port ?? 80, rank: rank($0)) } }
+        let sorted = (0...2).flatMap { rank in answered.filter { $0.rank == rank } }
+        return (sorted.map { .lebo(host: a.host, port: $0.port) }, log)
     }
 
     /// Gets all of them at once; the results are in the order asked, nil where nothing answered.

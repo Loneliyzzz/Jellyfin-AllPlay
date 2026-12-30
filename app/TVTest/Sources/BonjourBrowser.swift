@@ -1,9 +1,11 @@
+import Combine
 import Foundation
 
 struct FoundTV: Identifiable, Equatable {
     var name: String
     var host: String
     var txt: [String: String]
+    var ports: [Int]
     var id: String { host }
 }
 
@@ -27,10 +29,12 @@ final class BonjourBrowser: NSObject, ObservableObject {
     private func add(_ service: NetService) {
         guard let host = service.addresses?.lazy.compactMap(Self.ipv4).first else { return }
         let txt = service.txtRecordData().map(NetService.dictionary(fromTXTRecord:)) ?? [:]
-        let new = FoundTV(name: service.name, host: host, txt: txt.compactMapValues { String(data: $0, encoding: .utf8) })
+        let new = FoundTV(name: service.name, host: host, txt: txt.compactMapValues { String(data: $0, encoding: .utf8) },
+                          ports: service.port > 0 ? [service.port] : [])
         // A TV may announce itself both ways; what each says about ports is kept.
         if let i = tvs.firstIndex(where: { $0.host == host }) {
             tvs[i].txt.merge(new.txt) { old, _ in old }
+            tvs[i].ports += new.ports.filter { !tvs[i].ports.contains($0) }
         } else {
             tvs.append(new)
         }

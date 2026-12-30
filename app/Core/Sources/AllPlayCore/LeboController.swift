@@ -24,7 +24,8 @@ public actor LeboController: TVController {
 
     public func play(_ m: CastMedia) async throws {
         let body = "Content-Location: \(m.url.absoluteString)\nStart-Position: 0.0\n"
-        let request = try request("POST", "/play", headers: ["Content-Type": "text/parameters"], body: Data(body.utf8))
+        var request = try request("POST", "/play", headers: ["Content-Type": "text/parameters"], body: Data(body.utf8))
+        request.timeout = playTimeout
         try Self.check(await held.send(request), "play")
         started = true
     }

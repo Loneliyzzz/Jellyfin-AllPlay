@@ -20,9 +20,9 @@ private func network(_ answers: [String: (Int, String)]) -> FakeTransport {
     }
 }
 
-private func probe(_ transport: FakeTransport, typed: String = "192.0.2.5", txt: [String: String] = [:], ssdp: [String] = []) async throws -> FindResult {
+private func probe(_ transport: FakeTransport, typed: String = "192.0.2.5", txt: [String: String] = [:], ports: [Int] = [], ssdp: [String] = []) async throws -> FindResult {
     let found = ssdp.map { URL(string: $0)! }
-    return await TVFinder(transport: transport, ssdp: { _ in found }).probe(try TVAddress.parse(typed), txt: txt)
+    return await TVFinder(transport: transport, ssdp: { _ in found }).probe(try TVAddress.parse(typed), txt: txt, ports: ports)
 }
 
 @Suite struct TVFinderTests {
@@ -48,8 +48,8 @@ private func probe(_ transport: FakeTransport, typed: String = "192.0.2.5", txt:
 
     @Test func leboPortOrder() {
         let txt = ["airplay": "52245", "lelinkport": "52245", "remote": "52300", "port": "1"]
-        #expect(TVFinder.leboPorts(typed: 7000, txt: txt) == [7000, 52245, 52300, 52266])
-        #expect(TVFinder.leboPorts(typed: nil, txt: [:]) == [52266, 7000])
+        #expect(TVFinder.leboPorts(typed: 7000, txt: txt, announced: [6000, 7000]) == [7000, 6000, 52245, 52300, 52266])
+        #expect(TVFinder.leboPorts(typed: nil, txt: [:], announced: []) == [52266, 7000])
     }
 
     @Test func leboNeedsAnAnswer() async throws {
@@ -60,14 +60,32 @@ private func probe(_ transport: FakeTransport, typed: String = "192.0.2.5", txt:
         #expect(try await probe(network([:])).endpoints.isEmpty)
     }
 
-    @Test func prefersThePortThatKnowsServerInfo() async throws {
-        let result = try await probe(network(["http://192.0.2.5:49152/server-info": (404, ""), "http://192.0.2.5:52266/server-info": (200, "")]),
-                                     typed: "192.0.2.5:49152")
-        #expect(result.endpoints == [.lebo(host: "192.0.2.5", port: 52266)])
+    @Test func likeliestLeboPortComesFirst() async throws {
+        let plist = "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>model</key><string>x</string></dict></plist>"
+        let result = try await probe(network(["http://192.0.2.5:49152/server-info": (404, ""), "http://192.0.2.5:7000/server-info": (200, plist),
+                                              "http://192.0.2.5:52266/server-info": (200, "<html>Welcome</html>")]), typed: "192.0.2.5:49152")
+        #expect(result.endpoints == [7000, 52266, 49152].map { .lebo(host: "192.0.2.5", port: $0) })
+    }
+
+    @Test func triesTheAnnouncedPort() async throws {
+        let result = try await probe(network(["http://192.0.2.5:6123/server-info": (200, "")]), ports: [6123])
+        #expect(result.endpoints == [.lebo(host: "192.0.2.5", port: 6123)])
     }
 
     @Test func dlnaListedFirst() async throws {
         let result = try await probe(network(["http://192.0.2.5:52266/server-info": (200, ""), "http://192.0.2.5:49153/rootDesc.xml": (200, description)]))
         #expect(result.endpoints == [dlna(49153), .lebo(host: "192.0.2.5", port: 52266)])
+    }
+
+    @Test func logLeavesOutTheTVsName() async throws {
+        let result = try await probe(network(["http://192.0.2.5:49152/description.xml": (200, description)]))
+        #expect(!result.log.contains { $0.contains("Room TV") })
+    }
+
+    @Test func linkProblems() async {
+        let url = URL(string: "https://jellyfin.example/v")!
+        #expect(await linkProblem(url, transport: FakeTransport()) == nil)
+        #expect(await linkProblem(url, transport: FakeTransport { _ in HTTPResponse(status: 404, body: Data()) }) == "this iPhone got HTTP 404")
+        #expect(await linkProblem(url, transport: FakeTransport { _ in throw URLError(.cannotConnectToHost) }) == "this iPhone couldn't reach it either")
     }
 }

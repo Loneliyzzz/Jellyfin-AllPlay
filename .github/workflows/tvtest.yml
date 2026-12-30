@@ -32,7 +32,8 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          ref: main
+          # What the tests ran on, even if main has moved since.
+          ref: ${{ github.sha }}
 
       - run: brew install xcodegen
 
@@ -52,11 +53,14 @@ jobs:
 
       - name: Release
         run: |
-          gh release create "tvtest-v$V" "AllPlayTest_$V.ipa" --target main --title "TV test app $V" \
+          # A rerun replaces what an earlier attempt left behind.
+          gh release delete "tvtest-v$V" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "tvtest-v$V" "AllPlayTest_$V.ipa" --target "$GITHUB_SHA" --title "TV test app $V" \
             --notes "Test app for iPhone and iPad. Not signed: install it with AltStore or SideStore."
 
       - name: Update apps.json
         run: |
+          git fetch origin main && git checkout -B main origin/main
           jq --arg v "$V" --arg b "$GITHUB_RUN_NUMBER" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson size "$(stat -f %z "AllPlayTest_$V.ipa")" \
              --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/tvtest-v$V/AllPlayTest_$V.ipa" \
              '.apps[0].versions = ([{version:$v, buildVersion:$b, date:$date, size:$size, downloadURL:$url, minOSVersion:"16.0"}]

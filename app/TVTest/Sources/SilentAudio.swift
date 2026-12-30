@@ -13,7 +13,7 @@ final class SilentAudio {
         try session.setActive(true)
         let player = try AVAudioPlayer(data: Self.silence)
         player.numberOfLoops = -1
-        player.play()
+        if !player.play() { note("audio didn't start") }
         self.player = player
         observer = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let began = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue

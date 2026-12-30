@@ -32,13 +32,13 @@ struct ContentView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: { Text("Your server (optional)") } footer: {
-                    Text("Checks that the TV can play from your server. The report leaves out the address.")
+                    Text("Checks that the TV can play from your server. Pick a film or an episode longer than 10 minutes, not a series. The report leaves out the address.")
                 }
 
                 Section {
                     Button("Run test") {
-                        let txt = browser.tvs.first { $0.host == model.address }?.txt ?? [:]
-                        Task { await model.runTest(txt: txt) }
+                        let tv = browser.tvs.first { $0.host == model.address }
+                        Task { await model.runTest(txt: tv?.txt ?? [:], ports: tv?.ports ?? []) }
                     }
                     if let message = model.message {
                         HStack {
@@ -50,8 +50,8 @@ struct ContentView: View {
                 .disabled(!idle)
 
                 if let question = model.question {
-                    Section("Did you see it on the TV?") {
-                        Text(question).foregroundStyle(.secondary)
+                    Section("Look at the TV") {
+                        Text(question)
                         Button("Yes") { model.reply(true) }
                         Button("No") { model.reply(false) }
                     }
@@ -72,7 +72,7 @@ struct ContentView: View {
                                 Task { await model.runLockTest(test.proto, test.media) }
                             }
                         }
-                    } footer: { Text("Tap start, lock your iPhone, and leave it for 10 minutes.") }
+                    } footer: { Text("Tap start, wait for the video, lock your iPhone, and leave it for 10 minutes. Then open the app and say whether it still plays.") }
                     .disabled(!idle)
                 }
 
@@ -81,6 +81,7 @@ struct ContentView: View {
                         UIPasteboard.general.string = model.report
                         copied = true
                     }
+                    .disabled(model.report.isEmpty)
                 }
             }
             .navigationTitle("AllPlay Test")

@@ -17,6 +17,7 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
     public func send(_ r: HTTPRequest) async throws -> HTTPResponse {
         var request = URLRequest(url: r.url)
         request.httpMethod = r.method
+        if let timeout = r.timeout { request.timeoutInterval = timeout }
         request.httpBody = r.body.isEmpty ? nil : r.body
         for (name, value) in r.headers { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await session.data(for: request)

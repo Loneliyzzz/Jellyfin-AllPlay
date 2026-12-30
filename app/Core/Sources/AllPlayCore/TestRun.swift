@@ -20,19 +20,26 @@ public struct StepResult: Equatable, Sendable {
     }
 }
 
-/// Tries things on a TV and says how each went.
+/// Tries things on a TV and says how each went. The TV's own account of what it is doing can be wrong either way, so
+/// what someone saw on the screen decides when there is an answer.
 public final class TestRun: @unchecked Sendable {
-    public typealias OnStep = (StepResult) -> Void
+    public typealias OnStep = @MainActor (StepResult) -> Void
 
     private let controller: TVController
     private let sleep: (Double) async -> Void
     private let elapsed: () -> Double
     private let confirm: (String) async -> Bool?
+    private let reach: (URL) async -> String?
 
-    /// - Parameter confirm: Asks whether the named step was seen on the TV. Nil when nobody answered.
-    public init<C: Clock>(controller: TVController, clock: C, confirm: @escaping (String) async -> Bool? = { _ in nil }) where C.Duration == Duration {
+    /// - Parameters:
+    ///   - confirm: Asks whether the named step was seen on the TV. Nil when nobody answered.
+    ///   - reach: Why this device can't open a link itself, or nil if it can.
+    public init<C: Clock>(controller: TVController, clock: C,
+                          confirm: @escaping (String) async -> Bool? = { _ in nil },
+                          reach: @escaping (URL) async -> String? = { _ in nil }) where C.Duration == Duration {
         self.controller = controller
         self.confirm = confirm
+        self.reach = reach
         let start = clock.now
         sleep = { try? await clock.sleep(until: clock.now.advanced(by: .seconds($0)), tolerance: nil) }
         elapsed = {
@@ -44,27 +51,31 @@ public final class TestRun: @unchecked Sendable {
     /// Plays both samples, then tries the controls on one that worked.
     public func basics(onStep: OnStep) async -> [StepResult] {
         var results: [StepResult] = []
-        func add(_ r: StepResult) { results.append(r); onStep(r) }
+        func add(_ r: StepResult) async { results.append(r); await onStep(r) }
 
         let mp4 = await playStep("play mp4", sampleMP4, wait: 20)
-        add(mp4)
+        await add(mp4)
         try? await controller.stop()
         let hls = await playStep("play hls", sampleHLS, wait: 20)
-        add(hls)
+        await add(hls)
 
         let playing: CastMedia
         if hls.outcome == .passed {
             playing = sampleHLS
-        } else if mp4.outcome == .passed, await start(sampleMP4, wait: 20).playing {
+        } else if mp4.outcome == .passed, await start(sampleMP4, wait: 20).accepted {
             playing = sampleMP4
         } else {
             try? await controller.stop()
-            for name in ["pause", "seek", "stop"] { add(StepResult(name: name, outcome: .skipped, detail: "nothing was playing")) }
+            for name in ["pause", "seek", "stop"] { await add(StepResult(name: name, outcome: .skipped, detail: "nothing was playing")) }
             return results
         }
-        add(await pauseStep())
-        add(await seekStep(to: min(300, (playing.duration ?? 600) / 2)))
-        add(await attempt("stop") { try await self.controller.stop(); return (true, "accepted") })
+        await add(await pauseStep())
+        if let duration = playing.duration, duration > 60 {
+            await add(await seekStep(to: min(300, duration / 2)))
+        } else {
+            await add(StepResult(name: "seek", outcome: .skipped, detail: "only the 10 second clip played, which is too short"))
+        }
+        await add(await attempt("stop") { try await self.controller.stop(); return (true, "accepted") })
         return results
     }
 
@@ -76,103 +87,137 @@ public final class TestRun: @unchecked Sendable {
             let result = await playStep("server \(format.rawValue)", media, wait: 45)
             try? await controller.stop()
             results.append(result)
-            onStep(result)
+            await onStep(result)
         }
         return results
     }
 
     /// Checks that the video keeps playing for as long as asked, with the phone locked.
-    public func soak(_ media: CastMedia, minutes: Int) async -> StepResult {
+    /// - Parameter onStart: Called once the video plays, which is when to lock the phone.
+    public func soak(_ media: CastMedia, minutes: Int, onStart: @MainActor () -> Void) async -> StepResult {
         let name = "lock test"
         let started = await start(media, wait: 45)
-        guard started.playing else { return StepResult(name: name, outcome: .failed, detail: started.detail) }
+        guard started.accepted else { return StepResult(name: name, outcome: .failed, detail: started.detail) }
+        await onStart()
+
         let from = elapsed()
-        var lastCheck = from, lastGood = from, longestGap = 0.0
+        var lastCheck = from, lastGood = from, lastSeenPlaying = from, longestGap = 0.0
         var lastPosition: Double?
-        var problem = ""
+        var everGood = false
+        var problem: String?
 
-        func ended(_ why: String) -> StepResult {
-            StepResult(name: name, outcome: .failed, detail: "stopped after \(Int((elapsed() - from) / 60)) min: \(why)" + gapNote(longestGap))
-        }
-
-        while elapsed() - from < Double(minutes) * 60 {
+        while true {
             await sleep(10)
             let now = elapsed()
             longestGap = max(longestGap, now - lastCheck)
-            // The app itself was stopped for a while, so the TV hasn't been failing for that long.
+            // iOS had suspended the app, so the TV hasn't been failing for all that time. It still has to be seen playing.
             if now - lastCheck > 30 { lastGood = now }
             lastCheck = now
+
+            var good = false
+            var lost = false
             do {
                 let state = try await controller.state()
                 if state.phase == .stopped {
                     problem = "the TV stopped playing"
-                } else if let position = state.position, position == lastPosition {
-                    problem = "the video stood still"
+                } else if let position = state.position {
+                    good = lastPosition.map { position > $0 } ?? true
+                    if !good { problem = "the video stood still" }
+                    lastPosition = position
                 } else {
-                    lastGood = now
+                    good = state.phase == .playing && lastPosition == nil
+                    if !good { problem = "the TV stopped saying that it plays" }
                 }
-                lastPosition = state.position ?? lastPosition
-            } catch TVError.connectionLost {
-                return ended(describe(TVError.connectionLost))
             } catch {
                 problem = describe(error)
+                lost = error as? TVError == .connectionLost
             }
-            if now - lastGood >= 60 { return ended(problem) }
+            if good {
+                everGood = true
+                lastGood = now
+                lastSeenPlaying = now
+            }
+            let done = now - from >= Double(minutes) * 60
+            if done, good {
+                problem = nil
+                break
+            }
+            if lost || (everGood && now - lastGood >= 60) || (done && !everGood) { break }
         }
+
+        let gap = longestGap > 30 ? " (iOS paused the app for up to \(Int(longestGap)) s)" : ""
+        let account: String
+        if let problem {
+            account = everGood ? "stopped after \(Int((lastSeenPlaying - from) / 60)) min: \(problem)" : "the TV gave no usable status: \(problem)"
+        } else {
+            account = "played for \(minutes) min"
+        }
+        let seen = await confirm("Is it still playing?")
         try? await controller.stop()
-        return StepResult(name: name, outcome: .passed, detail: "played for \(minutes) min" + gapNote(longestGap))
-    }
-
-    private func gapNote(_ gap: Double) -> String {
-        gap > 30 ? " (iOS paused the app for up to \(Int(gap)) s)" : ""
-    }
-
-    private func playStep(_ name: String, _ media: CastMedia, wait: Int) async -> StepResult {
-        let result = await start(media, wait: wait)
-        guard result.playing else { return StepResult(name: name, outcome: .failed, detail: result.detail) }
-        switch await confirm(name) {
-        case true?: return StepResult(name: name, outcome: .passed, detail: result.detail + ", seen on the TV")
-        case false?: return StepResult(name: name, outcome: .failed, detail: result.detail + ", but not seen on the TV")
-        case nil: return StepResult(name: name, outcome: .passed, detail: result.detail)
+        switch seen {
+        case true?: return StepResult(name: name, outcome: .passed, detail: account + gap + "; still seen playing afterwards")
+        case false?: return StepResult(name: name, outcome: .failed, detail: account + gap + "; not seen playing afterwards")
+        case nil where problem == nil: return StepResult(name: name, outcome: .passed, detail: account + gap + "; nobody confirmed it")
+        case nil: return StepResult(name: name, outcome: .failed, detail: account + gap)
         }
+    }
+
+    private func playStep(_ name: String, _ media: CastMedia, wait: Double) async -> StepResult {
+        let result = await start(media, wait: wait)
+        let seen = result.accepted ? await confirm(name) : nil
+        var detail = result.detail
+        if result.accepted {
+            detail += seen == nil ? "; nobody confirmed it" : seen == true ? "; seen on the TV" : "; not seen on the TV"
+        }
+        let worked = seen ?? result.playing
+        if !worked, let problem = await reach(media.url) { detail += "; " + problem }
+        return StepResult(name: name, outcome: worked ? .passed : .failed, detail: detail)
     }
 
     /// Plays, then waits until the position moves: TVs accept links they turn out not to be able to open.
-    private func start(_ media: CastMedia, wait: Int) async -> (playing: Bool, detail: String) {
-        do { try await controller.play(media) } catch { return (false, describe(error)) }
+    private func start(_ media: CastMedia, wait: Double) async -> (accepted: Bool, playing: Bool, detail: String) {
+        var problem = "accepted, but playback didn't start"
+        do {
+            try await controller.play(media)
+        } catch let error as URLError where error.code == .timedOut {
+            problem = "no answer in time, and playback didn't seem to start"
+        } catch {
+            return (false, false, describe(error))
+        }
+        let from = elapsed()
         var first: Double?
         var withoutPosition = 0
-        var problem = "accepted, but playback didn't start"
-        for second in 1...wait {
+        while elapsed() - from < wait {
             await sleep(1)
             do {
                 let state = try await controller.state()
                 if let position = state.position {
-                    if let first, position > first { return (true, "started within \(second) s") }
+                    if let first, position > first { return (true, true, "started within \(Int((elapsed() - from).rounded(.up))) s") }
                     first = min(first ?? position, position)
                 } else if state.phase == .playing {
                     withoutPosition += 1
-                    if withoutPosition >= 5 { return (true, "playing, position unknown") }
+                    if withoutPosition >= 5 { return (true, true, "playing, position unknown") }
                 }
             } catch TVError.connectionLost {
-                return (false, "accepted, then " + describe(TVError.connectionLost))
+                return (true, false, "accepted, then " + describe(TVError.connectionLost))
             } catch {
-                problem = "accepted, then no status: \(describe(error))"
+                problem = "accepted, but no status: \(describe(error))"
             }
         }
-        return (false, problem)
+        return (true, false, problem)
     }
 
     private func pauseStep() async -> StepResult {
         await attempt("pause") {
             try await self.controller.pause()
             await self.sleep(2)
-            let before = try await self.controller.state()
+            let before = try? await self.controller.state()
             await self.sleep(3)
-            let after = try await self.controller.state()
-            try await self.controller.resume()
-            if before.phase == .paused || (before.position != nil && before.position == after.position) { return (true, "paused") }
-            return before.position == nil ? (true, "accepted, position unknown") : (false, "accepted, but it kept playing")
+            let after = try? await self.controller.state()
+            try? await self.controller.resume()
+            if before?.phase == .paused { return (true, "paused") }
+            guard let was = before?.position, let isNow = after?.position else { return (true, "accepted, but the TV doesn't say whether it paused") }
+            return was == isNow ? (true, "paused") : (false, "accepted, but it kept playing")
         }
     }
 
@@ -182,7 +227,7 @@ public final class TestRun: @unchecked Sendable {
             var last: Double?
             for _ in 1...10 {
                 await self.sleep(1)
-                last = try await self.controller.state().position ?? last
+                last = (try? await self.controller.state())?.position ?? last
                 if let last, abs(last - target) <= 10 { return (true, "landed at \(Int(last)) s") }
             }
             guard let last else { return (true, "accepted, position unknown") }

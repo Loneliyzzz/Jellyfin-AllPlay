@@ -7,12 +7,15 @@ public struct HTTPRequest: Sendable {
     public var url: URL
     public var headers: [String: String]
     public var body: Data
+    /// How many seconds to wait for an answer, when it isn't the usual few.
+    public var timeout: Double?
 
-    public init(method: String, url: URL, headers: [String: String] = [:], body: Data = Data()) {
+    public init(method: String, url: URL, headers: [String: String] = [:], body: Data = Data(), timeout: Double? = nil) {
         self.method = method
         self.url = url
         self.headers = headers
         self.body = body
+        self.timeout = timeout
     }
 }
 
@@ -57,6 +60,9 @@ public struct CastMedia: Sendable {
         self.duration = duration
     }
 }
+
+/// Some TVs open the video before they answer a play command, which takes a while when it is far away.
+let playTimeout = 20.0
 
 /// A TV that can be told what to play. Each casting protocol is one implementation.
 public protocol TVController: Sendable {

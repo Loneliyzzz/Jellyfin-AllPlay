@@ -36,7 +36,7 @@ final class NWHeldConnection: HeldConnection, @unchecked Sendable {
                 self.buffer.removeAll()
                 self.requestNumber += 1
                 let number = self.requestNumber
-                self.queue.asyncAfter(deadline: .now() + self.timeout) {
+                self.queue.asyncAfter(deadline: .now() + (r.timeout ?? self.timeout)) {
                     if self.waiting != nil, self.requestNumber == number { self.end(URLError(.timedOut)) }
                 }
                 let connection = self.connection ?? self.open(host, port)

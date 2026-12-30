@@ -18,8 +18,12 @@ public final class DLNAController: TVController {
         <dc:title>\(XMLTree.escape(m.title))</dc:title><upnp:class>object.item.videoItem</upnp:class>\
         <res protocolInfo="http-get:*:\(XMLTree.escape(m.mime)):*">\(url)</res></item></DIDL-Lite>
         """
-        try await call("SetAVTransportURI", "<CurrentURI>\(url)</CurrentURI><CurrentURIMetaData>\(XMLTree.escape(didl))</CurrentURIMetaData>")
-        try await resume()
+        do {
+            try await call("SetAVTransportURI", "<CurrentURI>\(url)</CurrentURI><CurrentURIMetaData>\(XMLTree.escape(didl))</CurrentURIMetaData>", timeout: playTimeout)
+        } catch let error as URLError where error.code == .timedOut {
+            // It may still be opening the video.
+        }
+        try await call("Play", "<Speed>1</Speed>", timeout: playTimeout)
     }
 
     public func pause() async throws { try await call("Pause") }
@@ -49,7 +53,7 @@ public final class DLNAController: TVController {
     }
 
     @discardableResult
-    private func call(_ action: String, _ arguments: String = "") async throws -> XMLTree? {
+    private func call(_ action: String, _ arguments: String = "", timeout: Double? = nil) async throws -> XMLTree? {
         let service = "urn:schemas-upnp-org:service:AVTransport:1"
         let body = """
         <?xml version="1.0" encoding="utf-8"?>
@@ -59,7 +63,7 @@ public final class DLNAController: TVController {
         let response = try await transport.send(HTTPRequest(
             method: "POST", url: description.avTransport,
             headers: ["Content-Type": "text/xml; charset=\"utf-8\"", "SOAPACTION": "\"\(service)#\(action)\""],
-            body: Data(body.utf8)))
+            body: Data(body.utf8), timeout: timeout))
         let tree = try? XMLTree.parse(response.body)
         guard (200..<300).contains(response.status) else {
             let detail = [tree?.first("errorCode")?.text, tree?.first("errorDescription")?.text].compactMap { $0 }.joined(separator: " ")
