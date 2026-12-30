@@ -5,3 +5,4 @@ DerivedData/
 .superpowers/
 docs/superpowers/
 app/TVTest/Info.plist
+__pycache__/

@@ -15,6 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker run --rm -v "$PWD/app/Core":/w -w /w swift:6.2 swift test --scratch-path /tmp/b
+      - run: python3 -m unittest discover tools
 
   app:
     runs-on: macos-26

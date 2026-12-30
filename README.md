@@ -15,3 +15,15 @@ screens that use LeBo (乐播), from an iPhone or iPad.
 5. Tap **Run test** and watch the TV. Then run the lock test, and copy the report.
 
 The report leaves out your server's address.
+
+### Without installing the test app
+
+The same test runs as a script in [a-Shell](https://apps.apple.com/app/a-shell/id1473805438), a free app from the App
+Store. In a-Shell, run these one at a time:
+
+```
+curl -LO https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/tools/tvtest.py
+python3 tvtest.py
+```
+
+Allow a-Shell to use the local network when iOS asks, and keep it open during the test.
