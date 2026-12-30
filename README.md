@@ -27,3 +27,15 @@ python3 tvtest.py
 ```
 
 Allow a-Shell to use the local network when iOS asks, and keep it open during the test.
+
+## Playing a video from the script
+
+Until the app exists, this plays a film or episode on a DLNA TV and works as a simple remote. It needs the `tvtest.py`
+from above in the same folder.
+
+```
+curl -LO https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/tools/play.py
+python3 play.py
+```
+
+It doesn't save your place in Jellyfin, and it can't choose subtitles or audio tracks.
