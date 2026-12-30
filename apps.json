@@ -14,7 +14,16 @@
       "iconURL": "https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/app/TVTest/Sources/Assets.xcassets/AppIcon.appiconset/icon.png",
       "tintColor": "#8a4fc4",
       "category": "utilities",
-      "versions": [],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "2",
+          "date": "2026-12-30T20:32:09Z",
+          "size": 270779,
+          "downloadURL": "https://github.com/Loneliyzzz/Jellyfin-AllPlay/releases/download/tvtest-v1.0.0/AllPlayTest_1.0.0.ipa",
+          "minOSVersion": "16.0"
+        }
+      ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
