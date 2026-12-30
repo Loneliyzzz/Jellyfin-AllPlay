@@ -225,3 +225,15 @@ public func reportText(finder: [String], results: [TVProtocol: [StepResult]], hi
     }
     return text
 }
+
+/// The longest video that worked, for the lock test. Nil when only the ten second sample did.
+public func soakMedia(after steps: [StepResult], item: ServerItem?) -> CastMedia? {
+    func passed(_ name: String) -> Bool { steps.contains { $0.name == name && $0.outcome == .passed } }
+    if let item {
+        // Converted ones first: they are what casting will mostly use.
+        for format in [ServerFormat.mp4, .ts, .original] where passed("server \(format.rawValue)") {
+            return serverMedia(item, format, session: UUID().uuidString)
+        }
+    }
+    return passed("play hls") ? sampleHLS : nil
+}

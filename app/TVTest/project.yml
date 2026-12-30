@@ -1,0 +1,54 @@
+name: AllPlayTest
+options:
+  bundleIdPrefix: io.github.loneliyzzz.allplay
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  AllPlayCore:
+    path: ../Core
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  AllPlayTest:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: AllPlayCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.loneliyzzz.allplay.tvtest
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: AllPlay Test
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSBonjourServices: [_leboremote._tcp, _airplay._tcp]
+        NSLocalNetworkUsageDescription: AllPlay looks for TVs on this network and sends them play commands.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+  AllPlayTestTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: AllPlayTest
+      - package: AllPlayCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  AllPlayTest:
+    build:
+      targets:
+        AllPlayTest: all
+    test:
+      targets: [AllPlayTestTests]

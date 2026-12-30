@@ -9,6 +9,8 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
     public init(timeout: TimeInterval = 5) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
+        // Finding a TV asks many of its ports at once, and those that wait for their turn would time out.
+        configuration.httpMaximumConnectionsPerHost = 20
         session = URLSession(configuration: configuration)
     }
 
