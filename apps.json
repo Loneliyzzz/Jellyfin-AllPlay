@@ -1,0 +1,27 @@
+{
+  "name": "AllPlay",
+  "identifier": "io.github.loneliyzzz.allplay.source",
+  "subtitle": "Play your Jellyfin library on more TVs.",
+  "website": "https://github.com/Loneliyzzz/Jellyfin-AllPlay",
+  "iconURL": "https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/app/TVTest/Sources/Assets.xcassets/AppIcon.appiconset/icon.png",
+  "apps": [
+    {
+      "name": "AllPlay Test",
+      "bundleIdentifier": "io.github.loneliyzzz.allplay.tvtest",
+      "developerName": "Loneliyzzz",
+      "subtitle": "Finds out what a TV accepts.",
+      "localizedDescription": "Checks whether a TV can be cast to over DLNA or LeBo's protocol, and whether it can play from your Jellyfin server.",
+      "iconURL": "https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/app/TVTest/Sources/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "tintColor": "#8a4fc4",
+      "category": "utilities",
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "AllPlay looks for TVs on this network and sends them play commands."
+        }
+      }
+    }
+  ],
+  "news": []
+}
