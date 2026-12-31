@@ -17,6 +17,15 @@ jobs:
       - run: docker run --rm -v "$PWD/app/Core":/w -w /w swift:6.2 swift test --scratch-path /tmp/b
       - run: python3 -m unittest discover tools
 
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet test Jellyfin.Plugin.AllPlay.Tests
+
   app:
     runs-on: macos-26
     steps:

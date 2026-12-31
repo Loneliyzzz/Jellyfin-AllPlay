@@ -6,3 +6,8 @@ DerivedData/
 docs/superpowers/
 app/TVTest/Info.plist
 __pycache__/
+bin/
+obj/
+allplay.json
+allplay-tv.txt
+allplay-report.txt

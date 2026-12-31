@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode, urljoin, urlsplit
 from xml.sax.saxutils import escape
 
-# Link, type, length in seconds.
+# Link, type, length in seconds, and perhaps a title.
 MP4 = ("https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_5MB.mp4", "video/mp4", 10)
 HLS = ("https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8",
        "application/vnd.apple.mpegurl", 1800)
@@ -163,7 +163,7 @@ class DLNA:
         url = escape(media[0])
         didl = ('<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" '
                 'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1">'
-                '<dc:title>AllPlay test</dc:title><upnp:class>object.item.videoItem</upnp:class>'
+                f'<dc:title>{escape(media[3]) if len(media) > 3 else "AllPlay test"}</dc:title><upnp:class>object.item.videoItem</upnp:class>'
                 f'<res protocolInfo="http-get:*:{media[1]}:*">{url}</res></item></DIDL-Lite>')
         try:
             self.call("SetAVTransportURI", f"<CurrentURI>{url}</CurrentURI><CurrentURIMetaData>{escape(didl)}</CurrentURIMetaData>", PLAY_TIMEOUT)

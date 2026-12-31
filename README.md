@@ -1,9 +1,29 @@
 # AllPlay
 
-Play your Jellyfin library on TVs that Jellyfin can't cast to by itself, starting with the Chinese TVs and hotel
-screens that use LeBo (乐播), from an iPhone or iPad.
+Play your Jellyfin library on TVs that Jellyfin can't cast to by itself, such as hotel TVs, from an iPhone or iPad. The TV
+gets the video straight from your server, so the server must be reachable from the internet.
 
-**In development.** So far there is only a test app that finds out what a TV accepts.
+It works with DLNA so far. LeBo's (乐播) own protocol is written but has not been tried on a real TV.
+
+## Putting a TV in Jellyfin's cast menu
+
+**On the server** (Jellyfin 12), once. This is needed for video that has to be converted, and for subtitles:
+
+1. In the dashboard, add this plugin repository:
+   `https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/manifest.json`
+2. Install **AllPlay** from the catalogue and restart Jellyfin.
+
+**On an iPad or iPhone** on the TV's network, in [a-Shell](https://apps.apple.com/app/a-shell/id1473805438) (free), once:
+
+```
+curl -LO https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/tools/tvtest.py
+curl -LO https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/tools/allplay.py
+```
+
+Then, whenever you want to watch, run `python3 allplay.py` and keep it on the screen. Pick **AllPlay TV** in Jellyfin's cast
+menu, on that device or another one, and play something.
+
+If a-Shell is closed or the device locks, the TV goes on, but the controls and your place in the video wait until it is back.
 
 ## Testing a TV
 
@@ -30,7 +50,7 @@ Allow a-Shell to use the local network when iOS asks, and keep it open during th
 
 ## Playing a video from the script
 
-Until the app exists, this plays a film or episode on a DLNA TV and works as a simple remote. It needs the `tvtest.py`
+Without signing in to Jellyfin, this plays a film or episode on a DLNA TV and works as a simple remote. It needs the `tvtest.py`
 from above in the same folder.
 
 ```

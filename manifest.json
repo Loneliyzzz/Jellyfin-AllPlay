@@ -1,0 +1,11 @@
+[
+  {
+    "guid": "b0c5d1f7-3e0a-4c0e-9d5b-6a1f0e7a42c9",
+    "name": "AllPlay",
+    "description": "Gives TVs temporary links to converted video, without your login in them. Used by the AllPlay script, which puts a DLNA TV in Jellyfin's cast menu.",
+    "overview": "Play your library on TVs that Jellyfin can't cast to by itself.",
+    "owner": "Loneliyzzz",
+    "category": "General",
+    "versions": []
+  }
+]
