@@ -25,6 +25,12 @@ menu, on that device or another one, and play something.
 
 If a-Shell is closed or the device locks, the TV goes on, but the controls and your place in the video wait until it is back.
 
+## Finding out how another app casts
+
+The plugin's settings page in the dashboard has a test that notes, for 15 minutes, how apps and TVs ask your server for
+videos. It shows what an app such as SenPlayer gives a TV, and changes nothing about playback. The report leaves out logins,
+addresses and the names of videos.
+
 ## Testing a TV
 
 1. In AltStore, add the source `https://raw.githubusercontent.com/Loneliyzzz/Jellyfin-AllPlay/main/apps.json` and

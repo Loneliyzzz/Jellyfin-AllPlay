@@ -1,0 +1,46 @@
+<div data-role="page" class="page type-interior pluginConfigurationPage" id="allplayReportPage">
+    <div data-role="content">
+        <div class="content-primary">
+            <h1>AllPlay cast test</h1>
+            <p>This finds out what an app such as SenPlayer gives a TV when it casts. It changes nothing about playback.</p>
+            <ol>
+                <li>Tap <b>Start</b>. The test runs for 15 minutes.</li>
+                <li>In the app, turn subtitles on and cast an episode to the TV. Let it play for a minute.</li>
+                <li>Come back here, tap <b>Refresh</b>, then <b>Copy</b>.</li>
+            </ol>
+            <p>The report leaves out logins, addresses and the names of videos. It includes anyone who plays something on this server during the test.</p>
+            <button is="emby-button" type="button" class="raised button-submit" id="allplayStart"><span>Start</span></button>
+            <button is="emby-button" type="button" class="raised" id="allplayRefresh"><span>Refresh</span></button>
+            <button is="emby-button" type="button" class="raised" id="allplayCopy"><span>Copy</span></button>
+            <p id="allplayState"></p>
+            <textarea id="allplayText" readonly rows="16" style="width: 100%; box-sizing: border-box; font-family: monospace;"></textarea>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var page = document.querySelector('#allplayReportPage');
+            var state = page.querySelector('#allplayState');
+            var text = page.querySelector('#allplayText');
+
+            function load(type) {
+                ApiClient.ajax({ type: type, url: ApiClient.getUrl('AllPlay/Report'), dataType: 'json' }).then(function (report) {
+                    text.value = report.Text;
+                    state.textContent = (report.Recording ? 'The test is running.' : 'The test is not running.')
+                        + (report.Text ? '' : ' Nothing has been noted yet.');
+                }, function () {
+                    state.textContent = 'Could not reach the server. Try again.';
+                });
+            }
+
+            page.querySelector('#allplayStart').addEventListener('click', function () { load('POST'); });
+            page.querySelector('#allplayRefresh').addEventListener('click', function () { load('GET'); });
+            page.querySelector('#allplayCopy').addEventListener('click', function () {
+                // Works without https too, unlike navigator.clipboard.
+                text.focus();
+                text.setSelectionRange(0, text.value.length);
+                state.textContent = document.execCommand('copy') ? 'Copied.' : 'Could not copy. Select the text and copy it yourself.';
+            });
+            load('GET');
+        })();
+    </script>
+</div>
