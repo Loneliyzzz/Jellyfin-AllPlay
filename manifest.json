@@ -6,6 +6,15 @@
     "overview": "Play your library on TVs that Jellyfin can't cast to by itself.",
     "owner": "Loneliyzzz",
     "category": "General",
-    "versions": []
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "First release",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/Loneliyzzz/Jellyfin-AllPlay/releases/download/v1.0.0.0/Jellyfin.Plugin.AllPlay_1.0.0.0.zip",
+        "checksum": "6FF22C16EB4957EB732632E5164FD968",
+        "timestamp": "2026-12-31T00:13:04Z"
+      }
+    ]
   }
 ]
