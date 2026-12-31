@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 import tvtest
 
 SETTINGS = "allplay.json"
-VERSION = "0.1"
+VERSION = "0.2"
 SECOND = 10_000_000  # Jellyfin counts in ticks.
 # Above this, the original is converted, to what the design calls the default quality.
 ORIGINAL_BITRATE, CONVERTED_BITRATE = 20_000_000, 8_000_000
@@ -171,12 +171,45 @@ class Now:
         self.settled = self.answered = self.reported = time.time()
 
 
+def kind_of(message):
+    data = message.get("Data")
+    if not isinstance(data, dict):
+        return None
+    kind, command = message.get("MessageType"), data.get("Command")
+    if kind == "Play":
+        return "add" if data.get("PlayCommand") in ("PlayNext", "PlayLast") else "play"
+    if kind == "Playstate":
+        return "stop" if command == "Stop" else "move" if command in ("NextTrack", "PreviousTrack") else None
+    return "choice" if kind == "GeneralCommand" and data.get("Name") in ("SetAudioStreamIndex", "SetSubtitleStreamIndex") else None
+
+
 class Player:
     """Does on the TV what Jellyfin asks for, and tells Jellyfin how it goes."""
 
     def __init__(self, jf, tv, say, wait=40):
         self.jf, self.tv, self.say, self.wait = jf, tv, say, wait
         self.queue, self.at, self.now = [], 0, None
+        # Starting a video takes a while. These are for what Jellyfin asks meanwhile.
+        self.inbox, self.poll = [], lambda: []
+        self.asked = None  # The last request to play something.
+        self.wanted = None  # How the current video was to be started: position, audio, subtitles, source.
+
+    def take(self, messages):
+        """Does what was asked, but not what a later request makes pointless: people press things again while they wait."""
+        self.inbox += messages
+        while self.inbox:
+            replaced = [i for i, m in enumerate(self.inbox) if kind_of(m) in ("play", "stop")]
+            if replaced:
+                del self.inbox[:replaced[-1]]
+            message = self.inbox.pop(0)
+            if kind_of(message) == "choice" and any(kind_of(m) == "choice" and m["Data"].get("Name") == message["Data"].get("Name") for m in self.inbox):
+                continue
+            self.handle(message)
+
+    def cancelled(self):
+        """Whether something came in that ends the start of the current video."""
+        self.inbox += [m for m in self.poll() if not (kind_of(m) == "play" and m["Data"] == self.asked)]
+        return any(kind_of(m) in ("play", "stop", "choice", "move") for m in self.inbox)
 
     def handle(self, message):
         data = message.get("Data")
@@ -196,20 +229,26 @@ class Player:
             self.queue += ids
         elif how == "PlayNext" and self.now:
             self.queue[self.at + 1:self.at + 1] = ids
+        elif d == self.asked and self.now and time.time() < self.now.settled:
+            return  # Pressed again just as it began.
         else:
             self.finish()
+            self.asked = d
             self.queue, self.at = ids, min(d.get("StartIndex") or 0, len(ids) - 1)
             self.play((d.get("StartPositionTicks") or 0) / SECOND, d.get("AudioStreamIndex"), d.get("SubtitleStreamIndex"), d.get("MediaSourceId"))
 
     def on_state(self, d):
         now, what = self.now, d.get("Command")
-        if not now:
+        if not now and not self.wanted:
             return
         if what == "Stop":
             self.finish()
+            self.wanted = None
             return self.say("Stopped.")
         if what in ("NextTrack", "PreviousTrack"):
             return self.move(1 if what == "NextTrack" else -1)
+        if not now:
+            return
         if what == "Pause" or (what == "PlayPause" and not now.paused):
             self.tv.pause()
             now.paused = True
@@ -226,12 +265,20 @@ class Player:
     def on_command(self, d):
         now = self.now
         index = (d.get("Arguments") or {}).get("Index")
-        if not now or index is None or d.get("Name") not in ("SetAudioStreamIndex", "SetSubtitleStreamIndex"):
+        if index is None or d.get("Name") not in ("SetAudioStreamIndex", "SetSubtitleStreamIndex"):
             return
-        audio, subtitle = (int(index), now.subtitle) if d["Name"] == "SetAudioStreamIndex" else (now.audio, int(index))
-        self.look()
-        position, source = now.position, now.source
-        self.finish()
+        if now:
+            self.look()
+            position, audio, subtitle, source = now.position, now.audio, now.subtitle, now.source
+            self.finish()
+        elif self.wanted:
+            position, audio, subtitle, source = self.wanted
+        else:
+            return
+        if d["Name"] == "SetAudioStreamIndex":
+            audio = int(index)
+        else:
+            subtitle = int(index)
         self.play(position, audio, subtitle, source)
 
     def seek(self, to):
@@ -278,18 +325,22 @@ class Player:
 
     def play(self, start=0.0, audio=None, subtitle=None, source=None):
         item = self.queue[self.at]
+        self.wanted = start, audio, subtitle, source
         about = self.jf.call("GET", f"/Items/{item}") or {}
         title = " - ".join(filter(None, [about.get("SeriesName"), about.get("Name")])) or "Video"
         self.say(f"Starting {title}...")
         for convert in (False, True):
             link, now = self.prepare(item, convert, audio, subtitle, source)
             media = (link, "application/vnd.apple.mpegurl" if now.converted else "video/mp4", None, title)
-            _, playing, detail = tvtest.start(self.tv, media, self.wait)
+            _, playing, detail = tvtest.start(self.tv, media, self.wait, self.cancelled)
             if playing:
                 break
             tvtest.quietly(self.tv.stop)
             self.drop(now)
+            if detail == "cancelled":
+                return
             if now.converted:
+                self.wanted = None
                 return self.say(f"The TV couldn't play it: {detail}.")
             self.say("The TV couldn't play the original. Trying a converted one...")
         self.now = now
@@ -343,6 +394,7 @@ class Player:
             self.at += 1
             self.play()
         else:
+            self.wanted = None
             self.say("Finished." if over else "Stopped on the TV.")
 
     def finish(self):
@@ -385,18 +437,29 @@ def serve(jf, player, say):
             "SupportedCommands": ["SetAudioStreamIndex", "SetSubtitleStreamIndex"]})
         say(f"Ready. In Jellyfin, pick \"{jf.name}\" in the cast menu, then play something. Keep this open.")
         alive = 0
-        while True:
-            text = ws.receive(1)
-            if text:
-                try:
-                    player.handle(json.loads(text))
-                except ValueError:
-                    pass
+
+        def receive(seconds):
+            nonlocal alive
             if time.time() - alive > 20:
                 ws.send('{"MessageType":"KeepAlive"}')
                 alive = time.time()
+            messages = []
+            text = ws.receive(seconds)
+            while text is not None:
+                try:
+                    messages.append(json.loads(text))
+                except ValueError:
+                    pass
+                text = ws.receive(0)
+            return messages
+
+        # A connection that breaks while a video starts is noticed again below.
+        player.poll = lambda: tvtest.quietly(lambda: receive(0)) or []
+        while True:
+            player.take(receive(1))
             player.tick()
     finally:
+        player.poll = lambda: []
         ws.close()
 
 
@@ -414,6 +477,7 @@ def save(settings):
 
 
 def main(ask=input, say=lambda line: print(line, flush=True)):
+    say(f"AllPlay {VERSION}")
     settings = load()
 
     def until_valid(question, parse, key, hint):

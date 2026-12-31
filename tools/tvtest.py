@@ -373,7 +373,7 @@ def link_problem(url):
         return f"this device couldn't open it either ({type(e).__name__})"
 
 
-def start(c, media, wait):
+def start(c, media, wait, cancelled=lambda: False):
     """(accepted, playing, detail). Waits until the position moves: TVs accept links they turn out not to be able to open."""
     problem = "accepted, but playback didn't start"
     try:
@@ -385,6 +385,8 @@ def start(c, media, wait):
     begun, first, without = time.time(), None, 0
     while time.time() - begun < wait:
         time.sleep(1)
+        if cancelled():
+            return True, False, "cancelled"
         try:
             doing, position = c.state()
             if position is not None:

@@ -221,6 +221,71 @@ class Player(Base):
         p.tick(time.time() + 200)
         self.assertIsNone(p.now)
 
+    def arriving(self, p, *messages):
+        """Makes these arrive while the next video is starting."""
+        waiting = [list(messages)]
+        p.poll = lambda: waiting.pop() if waiting else []
+
+    def message(self, item, start=0):
+        return {"MessageType": "Play", "Data": {"ItemIds": [item], "PlayCommand": "PlayNow", "StartPositionTicks": start * 10_000_000}}
+
+    def subtitles(self, index):
+        return {"MessageType": "GeneralCommand", "Data": {"Name": "SetSubtitleStreamIndex", "Arguments": {"Index": str(index)}}}
+
+    def test_pressing_play_again_while_it_starts_changes_nothing(self):
+        tv, p = self.player()
+        self.arriving(p, self.message("a"), self.message("a"))
+        p.take([self.message("a")])
+        p.take([self.message("a")])  # Just as it began.
+        self.assertEqual(len(self.sent(tv)), 1)
+        self.assertEqual(p.now.item, "a")
+
+    def test_another_video_chosen_while_one_starts_replaces_it(self):
+        tv, p = self.player()
+        self.arriving(p, self.message("b"), self.message("c"))
+        p.take([self.message("a")])
+        self.assertEqual([re.search("/Videos/(.)/", u)[1] for u in self.sent(tv)], ["a", "c"])
+        self.assertEqual([r["ItemId"] for r in p.jf.reports("/Sessions/Playing")], ["c"])
+
+    def test_stop_while_it_starts(self):
+        tv, p = self.player()
+        self.arriving(p, {"MessageType": "Playstate", "Data": {"Command": "Stop"}})
+        p.take([self.message("a")])
+        self.assertIsNone(p.now)
+        self.assertIsNone(tv.uri)
+        self.assertEqual(len(self.sent(tv)), 1)
+
+    def test_only_the_last_choice_of_subtitles_counts(self):
+        tv, p = self.player()
+        p.take([self.message("a", 300)])
+        p.take([self.subtitles(i) for i in (3, -1, 3, -1, 4)])
+        self.assertEqual(len(self.sent(tv)), 2)
+        self.assertEqual(p.now.subtitle, 4)
+        self.assertAlmostEqual(tv.position(), 300, delta=8)
+
+    def test_changing_subtitles_again_while_it_restarts_keeps_the_place(self):
+        tv, p = self.player()
+        p.take([self.message("a", 300)])
+        self.arriving(p, self.subtitles(-1))
+        p.take([self.subtitles(3)])
+        self.assertEqual(p.now.subtitle, -1)
+        self.assertEqual(len(self.sent(tv)), 3)
+        self.assertAlmostEqual(tv.position(), 300, delta=10)
+
+    def test_next_twice_while_it_starts(self):
+        tv, p = self.player()
+        self.play(p, ["a", "b", "c"])
+        following = {"MessageType": "Playstate", "Data": {"Command": "NextTrack"}}
+        self.arriving(p, following)
+        p.take([following])
+        self.assertEqual(p.now.item, "c")
+
+    def test_pause_while_it_starts_happens_once_it_plays(self):
+        tv, p = self.player()
+        self.arriving(p, {"MessageType": "Playstate", "Data": {"Command": "Pause"}})
+        p.take([self.message("a")])
+        self.assertTrue(tv.paused)
+
     def test_junk_is_ignored(self):
         _, p = self.player()
         for m in [{}, {"MessageType": "Play"}, {"MessageType": "Play", "Data": {}}, {"MessageType": "Playstate", "Data": {"Command": "Stop"}},
